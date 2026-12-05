@@ -28,6 +28,8 @@ Every change reaches a release the same way:
 5. **Release.** The change is merged to the main branch and published as the next patch (`1.0.1`, fixes only) or minor (`1.1.0`, new features) version, with release notes in [CHANGELOG.md](CHANGELOG.md). A release has all its files, checksums and update manifests; the F-Droid repository follows it.
 6. **After the release.** The published files and the update paths are checked once more. A problem found after a release is fixed by a new patch release, never by changing the published files.
 
+Fixes are collected and released together, not one at a time: changes accumulate on a branch, the release candidates carry them in the meantime, and a stable version is cut when a batch is ready, normally no more often than every two weeks. A fix for data loss or a security problem can be released at once.
+
 A feature freeze can be declared before a major or minor release: then only fixes, tests and documentation are accepted until it ships.
 
 ## Platforms and testing limits

@@ -2,8 +2,15 @@ name: Tests
 
 on:
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "fastlane/**", "packaging/**", "PLAN.md"]
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "fastlane/**", "packaging/**", "PLAN.md"]
+
+# A newer push to the same branch or pull request replaces a run that is still going.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,8 +20,9 @@ jobs:
     runs-on: ubuntu-22.04
     strategy:
       matrix:
-        # 22 is the oldest supported Node release and what the release builds use; 24 is the current one
-        node: ["22", "24"]
+        # 22 is the oldest supported Node release and what the release builds use; 24 is the current one, checked on
+        # pull requests only (a push to main already passed there)
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22","24"]' || '["22"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

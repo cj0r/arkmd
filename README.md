@@ -62,6 +62,14 @@ Download the file for your platform from the [latest release](https://github.com
 
 More in [Getting started](docs/getting-started.md).
 
+## Code signing policy
+
+The Windows installers are not signed yet. ArkMD has applied for free code signing from [SignPath.io](https://signpath.io) (certificate by [SignPath Foundation](https://signpath.org)). Until it is granted, Windows SmartScreen shows a warning on first run (see Install above), and this section will be updated when signing starts.
+
+Once signing is in place, the Windows installers (`setup.exe` and `.msi`) will be built from this repository on GitHub Actions and signed before release, and each release will need the maintainer's approval in SignPath. Roles: author, reviewer and approver are the maintainer, [cj0r](https://github.com/cj0r); changes from others are reviewed by the maintainer before they are merged.
+
+Privacy: ArkMD does not transfer any information to other networked systems unless you ask it to. The only requests it makes are update checks to GitHub that you start or turn on in Settings, and images from the web that you choose to load. See [Privacy](docs/privacy.md).
+
 ## Screenshots
 
 | Editing, with the formatting panel | A light theme |
