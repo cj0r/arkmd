@@ -1,0 +1,32 @@
+# Maintainer: cj0r
+# Upstream Debian package metadata (dpkg-deb -I):
+#   Package: ark-md
+#   Depends: libwebkit2gtk-4.1-0, libgtk-3-0
+#   Installs: /usr/bin/arkmd, /usr/share/applications/ArkMD.desktop, /usr/share/icons/hicolor/*/apps/arkmd.png
+
+pkgname=arkmd-bin
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="A lightweight Markdown viewer and editor"
+arch=('x86_64')
+url="https://github.com/cj0r/arkmd"
+license=('GPL3')
+# Mapped from .deb Depends:
+#   libwebkit2gtk-4.1-0 -> webkit2gtk-4.1
+#   libgtk-3-0          -> gtk3
+# Transitive deps of gtk3/webkit2gtk-4.1 (cairo, gdk-pixbuf2, glib2, glibc, libsoup3, pango, hicolor-icon-theme)
+# are pulled in automatically. Verify on a minimal Arch install whether xdg-utils (opening URLs/file manager)
+# or gvfs (Trash support) should be listed if not already present.
+depends=('webkit2gtk-4.1' 'gtk3')
+optdepends=()
+provides=('arkmd')
+conflicts=('arkmd')
+options=('!strip')
+noextract=("ArkMD_${pkgver}_amd64.deb")
+source=("ArkMD_${pkgver}_amd64.deb::https://github.com/cj0r/arkmd/releases/download/v${pkgver}/ArkMD_${pkgver}_amd64.deb")
+sha256sums=('577d779ae7c1a9aa5b978ae63d48eaf41a2ce89b07115762107c57ff0b23e603')
+
+package() {
+    # a .deb is an ar archive holding data.tar.*; unpack that member straight into the package directory
+    bsdtar -xOf "${srcdir}/ArkMD_${pkgver}_amd64.deb" 'data.tar*' | bsdtar -xf - -C "${pkgdir}/"
+}

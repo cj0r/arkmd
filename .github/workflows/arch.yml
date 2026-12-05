@@ -1,0 +1,92 @@
+name: Arch packages
+
+# Builds the two Arch Linux (AUR) packages in a clean Arch container for a stable release and checks them: makepkg,
+# namcap, the generated .SRCINFO against makepkg's own, and that the installed program finds all its libraries.
+# Nothing is published: the built packages are kept as a workflow artifact. It runs in the public repository only
+# (the dev repository skips it), after the Release workflow finishes for a version tag, or by hand for a version.
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release to build, without the v (for example 1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-${{ github.event.workflow_run.head_branch || inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  arch:
+    if: >-
+      github.repository == 'cj0r/arkmd' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        startsWith(github.event.workflow_run.head_branch, 'v') &&
+        !contains(github.event.workflow_run.head_branch, '-')))
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    container: archlinux:latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version || github.event.workflow_run.head_branch }}
+    steps:
+      - name: Tools
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git sudo python github-cli namcap nodejs npm rust
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fill in the release's version and checksums
+        run: |
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 packaging/update.py "$VERSION"
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+      - name: Build arkmd-bin
+        working-directory: packaging/aur/arkmd-bin
+        run: sudo -u builder makepkg --syncdeps --noconfirm --cleanbuild
+      - name: Build arkmd (from source)
+        working-directory: packaging/aur/arkmd
+        run: sudo -u builder makepkg --syncdeps --noconfirm --cleanbuild
+      - name: namcap
+        run: |
+          for d in arkmd-bin arkmd; do
+            cd "$GITHUB_WORKSPACE/packaging/aur/$d"
+            namcap PKGBUILD | tee "/tmp/namcap-$d.txt"
+            namcap ./*.pkg.tar.zst | tee -a "/tmp/namcap-$d.txt"
+            if grep -q ' E: ' "/tmp/namcap-$d.txt"; then echo "::error::namcap reported errors for $d"; exit 1; fi
+          done
+      - name: The .SRCINFO files match makepkg's
+        run: |
+          for d in arkmd-bin arkmd; do
+            cd "$GITHUB_WORKSPACE/packaging/aur/$d"
+            sudo -u builder makepkg --printsrcinfo > /tmp/real.srcinfo
+            diff -u .SRCINFO /tmp/real.srcinfo || echo "::warning::.SRCINFO of $d differs from makepkg's; copy makepkg's output when submitting"
+          done
+      - name: The installed program finds its libraries
+        run: |
+          for d in arkmd-bin arkmd; do
+            pacman -U --noconfirm "$GITHUB_WORKSPACE"/packaging/aur/$d/*.pkg.tar.zst
+            missing="$(ldd /usr/bin/arkmd | grep 'not found' || true)"
+            if [ -n "$missing" ]; then echo "::error::$d: missing libraries: $missing"; exit 1; fi
+            test -f /usr/share/applications/*.desktop
+            pacman -R --noconfirm "$d"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch-packages-${{ env.VERSION }}
+          path: |
+            packaging/aur/*/*.pkg.tar.zst
+            packaging/aur/*/.SRCINFO
+            packaging/aur/*/PKGBUILD
+          retention-days: 30

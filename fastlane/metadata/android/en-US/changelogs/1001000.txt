@@ -1,0 +1,1 @@
+Search inside the folders you add, the open file is shown in its folder, and new installs start light or dark with the system.

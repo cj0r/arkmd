@@ -168,6 +168,8 @@ const desktopImpl = {
   },
   /** Move a Markdown file to the Recycle Bin or Trash (it is never erased; see trash_file in lib.rs). */
   async trashFile(path) { await invoke("trash_file", { path }); },
+  /** Flatpak: updates come from the package manager, so the in-app update controls are hidden. */
+  async isSandboxed() { try { return !!(await invoke("is_sandboxed_install")); } catch { return false; } },
   /** Claim a file this window has open; false when another ArkMD window already has it (see claim_file in lib.rs). */
   async claimFile(path) { return invoke("claim_file", { path }); },
   async releaseFile(path) { await invoke("release_file", { path }); },

@@ -344,3 +344,45 @@ export function firstChildRowIndex(rows, index) {
   if (!key) return -1;
   return rows[index + 1]?.parentKey === key ? index + 1 : -1;
 }
+
+/**
+ * Where `file` lies in the added `folders`: { folder, rel, name } or null. `rel` is the file's folder inside the added folder ("" for
+ * the top level, "a/b" below it). Desktop paths compare as the folder list does (case-insensitive on Windows); an Android document
+ * address is placed through its tree and document ids. The deepest matching added folder wins.
+ */
+export function locateFile(folders, file) {
+  if (typeof file !== "string" || !file) return null;
+  let best = null;
+  for (const folder of folders ?? []) {
+    const found = String(folder?.path ?? "").startsWith("content://") ? locateInTree(folder.path, file) : locateInPath(folder.path, file);
+    if (found && (!best || found.depth > best.depth)) best = { folder, rel: found.rel, name: found.name, depth: found.depth };
+  }
+  return best && { folder: best.folder, rel: best.rel, name: best.name };
+}
+
+function locateInPath(root, file) {
+  const rk = pathKey(root), fk = pathKey(file), clean = normalizeFolderPath(file);
+  if (!rk || !fk || !clean || fk.length <= rk.length) return null;
+  const sep = fk.includes("\\") ? "\\" : "/";
+  const base = rk.endsWith(sep) ? rk : rk + sep;
+  if (!fk.startsWith(base)) return null;
+  const parts = clean.slice(base.length).split(/[\\/]/).filter(Boolean);       // same length as the key: only the case differs
+  if (!parts.length) return null;
+  const name = parts.pop();
+  const rel = normalizeRel(parts.join("/"));
+  return rel === null ? null : { rel, name, depth: rk.length };
+}
+
+function locateInTree(treeAddress, document) {
+  const tree = /\/tree\/([^/?#]+)/.exec(treeAddress), doc = /\/tree\/([^/?#]+)\/document\/([^/?#]+)/.exec(document);
+  if (!tree || !doc || tree[1] !== doc[1]) return null;
+  let treeId, docId;
+  try { treeId = decodeURIComponent(tree[1]); docId = decodeURIComponent(doc[2]); } catch { return null; }
+  if (!docId.startsWith(treeId + "/")) return null;
+  const parts = docId.slice(treeId.length + 1).split("/").filter(Boolean);
+  if (!parts.length) return null;
+  const name = parts.pop();
+  const rel = normalizeRel(parts.join("/"));
+  return rel === null ? null : { rel, name, depth: treeId.length };
+}
+
