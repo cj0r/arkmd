@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>arkmd</id>
+    <version>1.0.0</version>
+    <title>ArkMD</title>
+    <authors>cj0r</authors>
+    <owners>cj0r</owners>
+    <projectUrl>https://cj0r.github.io/arkmd/</projectUrl>
+    <licenseUrl>https://github.com/cj0r/arkmd/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <packageSourceUrl>https://github.com/cj0r/arkmd/tree/main/packaging/chocolatey</packageSourceUrl>
+    <projectSourceUrl>https://github.com/cj0r/arkmd</projectSourceUrl>
+    <docsUrl>https://github.com/cj0r/arkmd/tree/main/docs</docsUrl>
+    <bugTrackerUrl>https://github.com/cj0r/arkmd/issues</bugTrackerUrl>
+    <copyright>Copyright 2026 cj0r</copyright>
+    <iconUrl>https://cdn.jsdelivr.net/gh/cj0r/arkmd@v1.0.0/app/src-tauri/icons/128x128.png</iconUrl>
+    <tags>arkmd markdown editor viewer notes</tags>
+    <summary>A lightweight Markdown viewer and editor</summary>
+    <description>A lightweight Markdown viewer and editor. Open a Markdown file with Obsidian-style rendering and themes, then switch to an editor with one click. Associates with .md, .markdown, .mdown, and .mkd files.</description>
+    <releaseNotes>https://github.com/cj0r/arkmd/releases/tag/v1.0.0</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

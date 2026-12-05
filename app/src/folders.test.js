@@ -299,3 +299,36 @@ test("file rows carry the document address the listing gave them", () => {
   assert.equal(files[0].ref, ref);
   assert.equal(files[1].ref, null);          // desktop listings have no address: the path is used
 });
+
+test("locateFile places a file in the added folder that holds it, with its folder inside it", async () => {
+  const { locateFile } = await import("./folders.js");
+  const folders = [{ path: "/data/me/Notes", name: "Notes" }, { path: "/data/me/Notes/Garden", name: "Garden" }, { path: "/other", name: "other" }];
+  assert.deepEqual(locateFile(folders, "/data/me/Notes/a.md") && [locateFile(folders, "/data/me/Notes/a.md").folder.name, locateFile(folders, "/data/me/Notes/a.md").rel, locateFile(folders, "/data/me/Notes/a.md").name], ["Notes", "", "a.md"]);
+  const deep = locateFile(folders, "/data/me/Notes/Garden/beds/south/b.md");
+  assert.deepEqual([deep.folder.name, deep.rel, deep.name], ["Garden", "beds/south", "b.md"], "the deepest added folder wins");
+  assert.equal(locateFile(folders, "/data/me/NotesExtra/c.md"), null, "a folder whose name only starts the same");
+  assert.equal(locateFile(folders, "/elsewhere/d.md"), null);
+  assert.equal(locateFile(folders, "/data/me/Notes"), null, "the folder itself is not a file");
+  assert.equal(locateFile(folders, ""), null);
+});
+
+test("locateFile compares Windows paths case-insensitively and with either slash", async () => {
+  const { locateFile } = await import("./folders.js");
+  const folders = [{ path: "C:\\Users\\Me\\Notes", name: "Notes" }];
+  const hit = locateFile(folders, "c:\\users\\me\\NOTES\\Sub\\File.md");
+  assert.deepEqual([hit.rel, hit.name], ["Sub", "File.md"]);
+  assert.deepEqual([locateFile(folders, "C:/Users/Me/Notes/x.md").rel, locateFile(folders, "C:/Users/Me/Notes/x.md").name], ["", "x.md"]);
+  assert.equal(locateFile(folders, "D:\\Users\\Me\\Notes\\x.md"), null);
+});
+
+test("locateFile places an Android document through its tree and document ids", async () => {
+  const { locateFile } = await import("./folders.js");
+  const tree = "content://com.android.externalstorage.documents/tree/primary%3ANotes";
+  const folders = [{ path: tree, name: "Notes" }];
+  const doc = (id) => `${tree}/document/${encodeURIComponent(id)}`;
+  const hit = locateFile(folders, doc("primary:Notes/Garden/beds/b.md"));
+  assert.deepEqual([hit.rel, hit.name], ["Garden/beds", "b.md"]);
+  assert.deepEqual(locateFile(folders, doc("primary:Notes/a.md")).rel, "");
+  assert.equal(locateFile(folders, doc("primary:Other/a.md")), null);
+  assert.equal(locateFile(folders, "content://x/tree/other/document/primary%3ANotes%2Fa.md"), null);
+});

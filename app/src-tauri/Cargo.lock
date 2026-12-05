@@ -70,9 +70,10 @@ dependencies = [
 
 [[package]]
 name = "arkmd"
-version = "1.0.0"
+version = "1.1.0-2"
 dependencies = [
  "arboard",
+ "gio",
  "png",
  "serde",
  "serde_json",
