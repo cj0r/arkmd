@@ -1,0 +1,116 @@
+# Flathub manifest draft for ArkMD (Tauri 2 + Vite frontend).
+#
+# Before submitting to flathub/flathub:
+#   1. Replace COMMIT_SHA_OF_V1_0_0 with the full 40-character commit SHA of tag v1.0.0.
+#   2. Generate cargo-sources.json and node-sources.json (python3 gen_cargo_sources.py and gen_node_sources.py, see README.md).
+#   3. Add screenshots to ../linux/io.github.cj0r.ArkMD.metainfo.xml (and copy it
+#      into the submission directory until it is part of a tagged release).
+#   4. Disable the in-app updater in Flatpak builds (see README.md).
+
+id: io.github.cj0r.ArkMD
+# GNOME 50 (released March 2026) is the active supported runtime; GNOME 48 reached EOL
+# in March 2026. Tauri 2 links webkit2gtk-4.1, which org.gnome.Platform provides.
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  # Vite 8 requires Node 20.19+/22.12+. Use node22 or node24 matching the Freedesktop
+  # SDK branch underlying the target org.gnome.Platform runtime.
+  - org.freedesktop.Sdk.Extension.node22
+command: arkmd
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Needed only when the user explicitly taps "Load images" to fetch remote web images.
+  # Remove --share=network if remote web images should be disabled in the Flatpak build.
+  - --share=network
+  # Filesystem access trade-off:
+  #
+  # Option A (selected below): --filesystem=home
+  #   Pros:
+  #     - Relative links ([[note]], ./other.md) and local images (images/pic.png) next to
+  #       an opened document work as documented.
+  #     - Added folders (list_folder) and tauri-plugin-persisted-scope retain real paths
+  #       across restarts, and Copy file path / Recent files show real paths.
+  #     - Renaming files in place and saving pasted images into ./images/ work without
+  #       Document Portal path remapping.
+  #   Cons:
+  #     - Flathub shows a broad home-folder permission warning and reviewers may ask
+  #       whether portals are sufficient.
+  #     - Even with --filesystem=home, Flatpak redirects XDG_DATA_HOME to
+  #       ~/.var/app/io.github.cj0r.ArkMD/data, so the Rust `trash` crate moves deleted
+  #       files into the sandbox's private Trash rather than the host Trash unless
+  #       ArkMD uses org.freedesktop.portal.Trash on Flatpak.
+  #
+  # Option B (portals only, omit --filesystem=home):
+  #   Pros:
+  #     - Minimal sandbox permissions; passes Flathub strict-sandbox checks cleanly.
+  #     - tauri-plugin-dialog already uses xdg-desktop-portal FileChooser on GTK.
+  #   Cons:
+  #     - Opening a single Markdown file via portal does not grant access to sibling
+  #       files, relative wikilinks, or local images in the same folder.
+  #     - Document Portal paths (/run/user/$UID/doc/<id>/...) break persisted folder
+  #       paths across restarts and show synthetic paths in Recent files / Copy file path.
+  #     - Moving files to Trash via the `trash` crate fails on portal-mounted paths.
+  - --filesystem=home
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+  env:
+    CARGO_HOME: /run/build/arkmd/cargo
+    # Suggested build-time switch once implemented in app/src/platform.js (see README.md):
+    # VITE_DISABLE_UPDATER: '1'
+
+modules:
+  - name: arkmd
+    buildsystem: simple
+    build-commands:
+      # 1. Build the front end. The packages are unpacked into app/node_modules by node-sources.json (generated from the
+      #    lock file), so npm is not used; the build tool is run directly.
+      - cd app && node node_modules/vite/bin/vite.js build
+      # 2. Build the Rust binary offline using crates vendored by cargo-sources.json.
+      #    tauri-build embeds app/dist automatically via frontendDist in tauri.conf.json.
+      - cargo --offline build --manifest-path app/src-tauri/Cargo.toml --release --locked --features tauri/custom-protocol
+      # 3. Install binary (binary name from Cargo.toml package.name and tauri.conf.json is "arkmd").
+      - install -Dm755 app/src-tauri/target/release/arkmd /app/bin/arkmd
+      # 4. Install desktop entry renamed to the Flatpak ID.
+      #    app/src-tauri/linux/arkmd.desktop is a Tauri Handlebars template using
+      #    Exec={{exec}} %f, Icon={{icon}}, StartupWMClass=arkmd, MimeType=text/markdown;text/x-markdown;.
+      - >-
+        install -d /app/share/applications &&
+        printf '%s\n'
+        '[Desktop Entry]'
+        'Name=ArkMD'
+        'Comment=Lightweight Markdown viewer and editor'
+        'Exec=arkmd %f'
+        'Icon=io.github.cj0r.ArkMD'
+        'Terminal=false'
+        'Type=Application'
+        'Categories=Office;TextEditor;'
+        'StartupWMClass=arkmd'
+        'MimeType=text/markdown;text/x-markdown;'
+        > /app/share/applications/io.github.cj0r.ArkMD.desktop
+      # 5. Install hicolor icons renamed to the Flatpak ID.
+      - install -Dm644 app/src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/io.github.cj0r.ArkMD.png
+      - install -Dm644 app/src-tauri/icons/64x64.png /app/share/icons/hicolor/64x64/apps/io.github.cj0r.ArkMD.png
+      - install -Dm644 app/src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/io.github.cj0r.ArkMD.png
+      - install -Dm644 app/src-tauri/icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/io.github.cj0r.ArkMD.png
+      - install -Dm644 app/src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/io.github.cj0r.ArkMD.png
+      # 6. Install AppStream MetaInfo.
+      - install -Dm644 io.github.cj0r.ArkMD.metainfo.xml /app/share/metainfo/io.github.cj0r.ArkMD.metainfo.xml
+    sources:
+      - type: git
+        url: https://github.com/cj0r/arkmd.git
+        tag: v1.0.0
+        # Flathub requires a pinned commit SHA alongside tag; fill from `git rev-parse v1.0.0^{commit}`:
+        commit: COMMIT_SHA_OF_V1_0_0
+      # Metainfo from packaging/linux/ until included in a tagged release:
+      - type: file
+        path: ../linux/io.github.cj0r.ArkMD.metainfo.xml
+      # Generated offline sources (see README.md):
+      - cargo-sources.json
+      - node-sources.json

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.cj0r.ArkMD</id>
+  <name>ArkMD</name>
+  <summary>A lightweight Markdown viewer and editor</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.cj0r">
+    <name>cj0r</name>
+  </developer>
+  <description>
+    <p>ArkMD opens a Markdown file, shows it with Obsidian-style rendering, and switches to an editor with one click. There is no vault, no plugin system and no account.</p>
+    <p>Reading: colored headings, callouts, highlights, wikilinks, tags, task lists, tables, footnotes, front matter, syntax-highlighted code blocks and Mermaid diagrams that follow the theme. Find in the page and an outline of the headings.</p>
+    <p>Editing: a CodeMirror 6 editor with live Markdown highlighting, a formatting panel, keyboard shortcuts, find and replace, several files in tabs and optional autosave. Folders you add appear in a file pane that can stay open beside the document.</p>
+    <p>ArkMD makes no network requests of its own except update checks you choose, and images from the web stay hidden until you load them.</p>
+  </description>
+  <launchable type="desktop-id">io.github.cj0r.ArkMD.desktop</launchable>
+  <url type="homepage">https://github.com/cj0r/arkmd</url>
+  <url type="bugtracker">https://github.com/cj0r/arkmd/issues</url>
+  <url type="vcs-browser">https://github.com/cj0r/arkmd</url>
+  <categories>
+    <category>Office</category>
+    <category>TextEditor</category>
+  </categories>
+  <keywords>
+    <keyword>markdown</keyword>
+    <keyword>editor</keyword>
+    <keyword>notes</keyword>
+    <keyword>viewer</keyword>
+  </keywords>
+  <provides>
+    <mediatype>text/markdown</mediatype>
+    <mediatype>text/x-markdown</mediatype>
+  </provides>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Editing with the formatting panel</caption>
+      <image type="source" width="1650" height="1080">https://raw.githubusercontent.com/cj0r/arkmd/v1.0.0/docs/screenshots/editor-gruvbox.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Reading with a light theme: tables and code</caption>
+      <image type="source" width="1650" height="1080">https://raw.githubusercontent.com/cj0r/arkmd/v1.0.0/docs/screenshots/reader-basic-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The outline of the headings</caption>
+      <image type="source" width="1650" height="1080">https://raw.githubusercontent.com/cj0r/arkmd/v1.0.0/docs/screenshots/outline-catppuccin-mocha.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Settings: theme, fonts, history and updates</caption>
+      <image type="source" width="1650" height="1080">https://raw.githubusercontent.com/cj0r/arkmd/v1.0.0/docs/screenshots/settings-everforest.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-11-27">
+      <description>
+        <p>First stable version. Documents over 4 MB open in the reading view in parts, a warning shows when a file is open in another window, and the documentation and support statement are updated.</p>
+      </description>
+    </release>
+  </releases>
+</component>

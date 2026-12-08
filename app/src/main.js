@@ -6,6 +6,7 @@ import * as F from "./format.js";
 import { svg } from "./icons.js";
 import { createTabs } from "./tabs.js";
 import { docText } from "./eol.js";
+import { isFreshInstall, firstRunTheme } from "./firstrun.js";
 import { shouldAutoCheck, summarizeNotes, describeDownload, restorePending } from "./updates.js";
 import { AUTOSAVE_DELAYS, AUTOSAVE_DEFAULT, normalizeDelay, autosaveWaitMs, delayLabel } from "./autosave.js";
 import { parseThemeCss, newThemeId } from "./usertheme.js";
@@ -14,6 +15,7 @@ import { outline as parseOutline, currentIndex } from "./outline.js";
 import { stats, formatStats } from "./stats.js";
 import * as R from "./recent.js";
 import * as FL from "./folders.js";
+import { searchFolders } from "./foldersearch.js";
 import { swipeDirection } from "./swipe.js";
 import { NotTextError } from "./encoding.js";
 import { parseLink, wikilinkTarget, imageType } from "./links.js";
@@ -371,6 +373,7 @@ function show() {
   if (!t) { editor.setText(""); releaseReader(); renderRecents(); updateChrome(); return; }
   editor.setState(t.state);
   updateChrome();
+  revealFileInTree(t.ref);
   if (t.mode === "read") render(t.scroll);
   else { releaseReader(); editor.scrollToFraction(t.scroll); editor.view.focus(); refreshFindSoon(); }
 }
@@ -813,6 +816,71 @@ let filesPinnedOnly = store.get("filesPinnedOnly", false);
 const filesFailed = new Set();       // files that couldn't be read for a preview this session
 const folderLoaded = new Map();      // folderKey -> { entries?, truncated?, loading?, error? }
 const folderLoadSeq = new Map();     // folderKey -> monotonic counter guarding against stale async reads
+
+// Search inside the added folders: file names, folder paths and text, level by level on request; nothing is indexed or kept.
+let folderHits = [];
+let folderSearch = { running: false, searched: 0, truncated: false, query: "" };
+let folderSearchSeq = 0, folderSearchTimer = 0;
+
+function scheduleFolderSearch() {
+  clearTimeout(folderSearchTimer);
+  const seq = ++folderSearchSeq;                      // a search that is running sees this and stops
+  const q = filesQuery.trim();
+  folderHits = []; folderSearch = { running: false, searched: 0, truncated: false, query: q };
+  if (q && platform.listFolder && savedFolders().length) {
+    folderSearch.running = true;
+    folderSearchTimer = setTimeout(() => runFolderSearch(q, seq), 300);
+  }
+  renderFolderHits();
+}
+
+async function runFolderSearch(q, seq) {
+  let queued = false;
+  const later = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (seq === folderSearchSeq) renderFolderHits(); }); } };
+  try {
+    const state = await searchFolders({
+      folders: savedFolders(), query: q,
+      list: (f, rel) => platform.listFolder(f.path, rel),
+      read: (location) => platform.readFile(location),
+      onHit: (h) => { if (seq !== folderSearchSeq) return; folderHits.push(h); folderHits.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "name" ? -1 : 1)); later(); },
+      onProgress: (s) => { if (seq === folderSearchSeq) { folderSearch.searched = s.searched; later(); } },
+      stale: () => seq !== folderSearchSeq || $("files").hidden,
+    });
+    if (seq !== folderSearchSeq) return;
+    folderSearch = { running: false, searched: state.searched, truncated: state.truncated, query: q };
+  } catch (e) {
+    if (seq !== folderSearchSeq) return;
+    logError("Search folders", e);
+    folderSearch = { running: false, searched: folderSearch.searched, truncated: false, query: q, failed: true };
+  }
+  renderFolderHits();
+}
+
+function renderFolderHits() {
+  const box = $("files-hits");
+  box.replaceChildren();
+  const q = folderSearch.query;
+  if (!q || !(platform.listFolder && savedFolders().length)) return;
+  const head = document.createElement("div"); head.className = "files-group"; head.setAttribute("role", "presentation"); head.textContent = "In your folders";
+  box.append(head);
+  const note = (text) => { const p = document.createElement("p"); p.className = "files-note"; p.textContent = text; box.append(p); };
+  const list = document.createElement("div"); list.setAttribute("role", "list");
+  for (const h of folderHits) {
+    const row = document.createElement("div"); row.className = "file-row"; row.setAttribute("role", "listitem");
+    const main = document.createElement("button"); main.className = "file-main";
+    const title = document.createElement("span"); title.className = "file-title"; title.textContent = h.name.replace(/\.(md|markdown|mdown|mkd|txt)$/i, "");
+    main.append(title);
+    const where = document.createElement("span"); where.className = "file-name"; where.textContent = [h.folder, h.rel].filter(Boolean).join(" / "); main.append(where);
+    if (h.snippet) { const p = document.createElement("span"); p.className = "file-preview"; p.textContent = h.snippet; main.append(p); }
+    main.onclick = () => { closeFiles(); openRef(h.ref || h.path, h.name); };
+    row.append(main); list.append(row);
+  }
+  box.append(list);
+  if (folderSearch.running) note(folderSearch.searched ? `Searching your folders… ${folderSearch.searched.toLocaleString("en-US")} files so far.` : "Searching your folders…");
+  else if (folderSearch.failed) note("The folders could not be searched.");
+  else if (!folderHits.length) note(`No file in your folders matches "${q}". Searched ${folderSearch.searched.toLocaleString("en-US")} Markdown files.`);
+  else if (folderSearch.truncated) note("Showing the first results; the search stopped at its limits. Add a word to narrow it down.");
+}
 let treeRows = [];                   // flat list of visible rows rendered in #folders-tree
 let treeActiveKey = null;            // active treeitem key for roving tabindex
 
@@ -926,6 +994,33 @@ function refreshExpandedRoots() {
   }
 }
 
+/** The open file's place in the added folders: expand the tree down to it, load each level and bring its row into view. */
+let revealSeq = 0;
+async function revealFileInTree(ref) {
+  if (!store.get("revealInTree", true) || !ref || $("files").hidden) return;      // (a search in the box does not stop it: the tree is there when the search is cleared)
+  const folders = savedFolders();
+  const at = FL.locateFile(folders, ref);
+  if (!at) return;
+  const seq = ++revealSeq;
+  let keys = FL.setFolderExpanded(savedExpanded(folders), FL.folderKey(at.folder.path, ""), true);
+  const levels = [""];
+  let rel = "";
+  for (const part of at.rel ? at.rel.split("/") : []) {
+    rel = FL.joinRel(rel, part);
+    if (rel === null) return;
+    keys = FL.setFolderExpanded(keys, FL.folderKey(at.folder.path, rel), true);
+    levels.push(rel);
+  }
+  saveExpanded(keys, folders);
+  renderFoldersSection();
+  for (const level of levels) {
+    await loadFolder(at.folder, level, false);
+    if (seq !== revealSeq || $("files").hidden) return;     // another file was opened, or the pane closed, meanwhile
+  }
+  renderFoldersSection();
+  $("folders-tree").querySelector(".tree-file.current")?.scrollIntoView({ block: "nearest" });
+}
+
 function treeRowElement(row, activeRef, isTabStop) {
   const el = document.createElement("div");
   el.setAttribute("role", "treeitem");
@@ -951,7 +1046,7 @@ function treeRowElement(row, activeRef, isTabStop) {
       focusTreeKey(row.key, true);
     };
   } else if (row.kind === "file") {
-    const isCurrent = !!activeRef && FL.samePath(row.path, activeRef);
+    const isCurrent = !!activeRef && (FL.samePath(row.path, activeRef) || (!!row.ref && row.ref === activeRef));
     el.className = "tree-row tree-file" + (isCurrent ? " current is-open" : "");
     if (isCurrent) el.setAttribute("aria-current", "true");
     el.title = row.path;
@@ -1138,6 +1233,7 @@ function renderFilesList() {
   const scroller = $("files-body");
   const keep = scroller.scrollTop;
   box.replaceChildren();
+  box.removeAttribute("role");        // a list only while it holds rows: an empty one with a note is not a list
   const note = (text) => { const p = document.createElement("p"); p.className = "files-note"; p.textContent = text; box.append(p); };
   if (!recentOn()) { note("The recent files list is switched off in Settings."); $("files-clear").hidden = true; return; }
   const all = recents();
@@ -1153,6 +1249,7 @@ function renderFilesList() {
       : filesPinnedOnly ? `No pinned file matches "${filesQuery.trim()}".` : `No recent file matches "${filesQuery.trim()}".`);
     return;
   }
+  box.setAttribute("role", "list");
   const open = new Set(tabs.all.filter((t) => t.ref).map((t) => t.ref));
   for (const g of R.group(found)) {
     const head = document.createElement("div"); head.className = "files-group"; head.setAttribute("role", "presentation"); head.textContent = g.label;
@@ -1198,13 +1295,14 @@ function refreshDockedPane() {
 
 function openFiles(focus = true) {
   closeMenu(); closeOutline();
-  filesQuery = ""; $("files-q").value = "";
+  filesQuery = ""; $("files-q").value = ""; scheduleFolderSearch();
   renderFoldersSection();
   renderFilesList();
   $("files").hidden = false;
   applyDock();
   positionFolderActions();
   refreshExpandedRoots();
+  revealFileInTree(cur()?.ref);
   $("btn-files").setAttribute("aria-expanded", "true"); $("btn-files").classList.add("on");
   if (!focus) { /* opened at startup: leave the focus where it is */ }
   else if (platform.mobile) $("files-list").querySelector(".file-main")?.focus({ preventScroll: true });
@@ -1239,7 +1337,7 @@ function wireFiles() {
   const filter = (pinnedOnly) => { filesPinnedOnly = pinnedOnly; store.set("filesPinnedOnly", pinnedOnly); renderFilesList(); };
   $("files-all").onclick = () => filter(false);
   $("files-pinned").onclick = () => filter(true);
-  $("files-q").oninput = () => { filesQuery = $("files-q").value; renderFoldersSection(); renderFilesList(); };
+  $("files-q").oninput = () => { filesQuery = $("files-q").value; renderFoldersSection(); renderFilesList(); scheduleFolderSearch(); };
   $("files-open").onclick = () => { closeFiles(); openFile(); };
   $("files-new").onclick = () => { closeFiles(); newFile(); };
   $("files-add-folder").onclick = addUserFolder;
@@ -1993,6 +2091,8 @@ function openSettings() {
   }
   toggle("Remember recent files", "Keeps the names, titles and a short preview of files you open, on this device only, for the Recent files list.", "recentOn", true,
     (on) => { if (!on) { store.set("recent", []); renderRecents(); } });
+  toggle("Show the open file in its folder", "When you open a file that is inside a folder you added, the Recent files pane opens that folder's tree down to the file and marks it. Off leaves the tree as you left it. On by default.", "revealInTree", true,
+    (on) => { if (on) revealFileInTree(cur()?.ref); });
 
   section("Privacy and history");
   row("Remote images", (IMAGE_POLICIES.find((p) => p[0] === store.get("remoteImages", "ask")) || IMAGE_POLICIES[0])[1].replace(" (default)", ""), () => pickImages(back));
@@ -2433,6 +2533,8 @@ function wire() {
   };
   window.arkOpenWikilink = (text) => { const w = wikilinkTarget(text); if (w) openLinkedFile(w.path, w.fragment); };
   // Images next to the document: read by the app (desktop only) and shown from a temporary address.
+  // the reader's copy button on a code block hands its text to the app, which puts it on the clipboard like every other copy
+  window.arkCopyText = async (text) => { try { await platform.copyText(text); } catch (e) { failed("copy", e); throw e; } };
   window.arkLoadImage = async (src) => {
     const t = cur();
     const link = parseLink(src);
@@ -2782,6 +2884,8 @@ window.addEventListener("error", (e) => { if (/ResizeObserver loop/.test(e.messa
 window.addEventListener("unhandledrejection", (e) => { logError("Unhandled promise rejection", e.reason); toast(`Error: ${e.reason?.message || e.reason}`); });
 
 async function init() {
+  if (isFreshInstall(window.localStorage)) store.set("theme", firstRunTheme(systemDark.matches));   // a new install starts light or dark with the system
+  if (platform.update && platform.isSandboxed && await platform.isSandboxed()) platform.update = null;   // Flatpak: updates come from Flatpak
   const style = document.createElement("style"); style.id = "fontfaces"; document.head.append(style);
   themes = await (await fetch("/themes.json")).json();
   const renamed = { "tokyo-night-day": "tokyo-night-light" };   // keys from earlier versions

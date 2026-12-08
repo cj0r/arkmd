@@ -1,6 +1,6 @@
 [package]
 name = "arkmd"
-version = "1.0.0"
+version = "1.1.0"
 description = "Lightweight Markdown viewer and editor"
 edition = "2021"
 
@@ -43,3 +43,7 @@ png = "0.18"
 [target.'cfg(windows)'.dependencies]
 # Tells a fixed local drive (which has a Recycle Bin) from a network or removable one (which has none).
 windows-sys = { version = "0.52", features = ["Win32_Storage_FileSystem"] }
+
+# Moves a file to the desktop Trash through the portal inside Flatpak (already built as a dependency of the window toolkit)
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.18"

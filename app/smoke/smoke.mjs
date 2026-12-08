@@ -75,6 +75,7 @@ function installMock({ note }) {
         if ((rel ? root + "/" + rel : root) === dir) listing.entries = listing.entries.filter((e) => e.name !== name);
       }
     },
+    is_sandboxed_install: () => localStorage.getItem("test.sandboxed") === "1",   // a Flatpak install
     claim_file: () => !window.__mock.claimBusy,             // false: another window has the file open
     "plugin:app|version": () => "9.9.9",
     "plugin:window|is_decorated": () => true,
@@ -108,13 +109,14 @@ async function step(name, fn) {
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, channel: process.env.CHROME_PATH ? undefined : "chrome", args: ["--no-sandbox"] });
-const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 }, deviceScaleFactor: 1 });
+const ctx = await browser.newContext({ viewport: { width: 1100, height: 760 }, deviceScaleFactor: 1, colorScheme: "dark" });   // a new install follows the system: the tests start dark
 const page = await ctx.newPage();
 const problems = [];
 page.on("pageerror", (e) => problems.push("page error: " + e.message));
 page.on("console", (m) => { if (m.type() === "error") problems.push("console error: " + m.text()); });
 page.on("response", (r) => { if (r.status() >= 400 && !r.url().endsWith("favicon.ico")) problems.push(`${r.status()} ${r.url()}`); });
-page.on("requestfailed", (r) => problems.push("request failed: " + r.url()));
+// a request cut off by a reload or by closing a page is not a blocked request (a policy violation fails with another error)
+page.on("requestfailed", (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText || "")) problems.push("request failed: " + r.url()); });
 await page.addInitScript(installMock, { note: NOTE });
 const reader = () => page.frameLocator("#reader");
 const call = (cmd) => page.evaluate((c) => window.__mock.calls.filter((x) => x.cmd === c), cmd);
@@ -139,6 +141,22 @@ await step("opens the launch file and shows it rendered", async () => {
   await reader().locator("h1", { hasText: "Smoke test" }).waitFor({ timeout: 15000 });
   expect(await reader().locator("pre code").count() === 1, "code block missing");
   expect(await page.locator(".tab.active").innerText().then((t) => t.includes("notes.md")), "tab name");
+});
+
+await step("a code block has a copy button that puts its text on the clipboard and is not in the exported page", async () => {
+  const block = reader().locator(".code-block").first();
+  await block.hover();
+  const button = block.locator(".code-copy");
+  expect(await button.getAttribute("aria-label") === "Copy code", "the copy button has no accessible name");
+  await page.evaluate(() => { window.__mock.calls.length = 0; });
+  await button.click();
+  await block.locator(".code-copy.copied").waitFor({ timeout: 5000 });
+  const copied = await page.evaluate(() => window.__mock.calls.filter((c) => c.cmd === "copy_text").map((c) => c.args?.text));
+  expect(copied.length === 1 && copied[0] === "const x = 1;", "the wrong text was copied: " + JSON.stringify(copied));
+  expect(/Code copied/.test(await block.locator(".code-copy-status").textContent()), "no spoken confirmation");
+  const html = await page.evaluate(() => document.getElementById("reader").contentWindow.exportHtml("t"));
+  expect(!/<button[^>]*code-copy|class="code-copy/.test(html), "the exported page still has the copy button");
+  await block.locator(".code-copy:not(.copied)").waitFor({ timeout: 5000 });                          // the confirmation goes away
 });
 
 await step("accessibility: reader screen", () => axe("reader screen"));
@@ -844,6 +862,154 @@ await step("a file that another ArkMD window has open is opened with a warning; 
   await page.locator("#toast", { hasText: "also open in another ArkMD window" }).waitFor({ timeout: 5000 });
   await page.evaluate(() => { window.__mock.claimBusy = false; });
   await page.keyboard.press("Control+w"); await page.keyboard.press("Control+w");
+});
+
+await step("searching the recent files pane also searches inside an added folder: names, folder paths and text, with a snippet", async () => {
+  await page.evaluate(() => {
+    const m = window.__mock;
+    m.files["/notes/readme.md"] = "# Readme\nNothing special here.";
+    m.files["/notes/sub/child.md"] = "# Child\nA long haystack with a copper needle in the middle of it, and more text after.";
+    m.folders["/notes|"].entries = [{ name: "readme.md", is_dir: false }, { name: "sub", is_dir: true }, { name: ".hidden.md", is_dir: false }];
+    m.folders["/notes|sub"].entries = [{ name: "child.md", is_dir: false }];
+    m.nextDir = "/notes";
+  });
+  await page.keyboard.press("Control+Shift+R");
+  await page.locator("#files:not([hidden])").waitFor();
+  if (!(await page.locator('#folders-tree [role="treeitem"].tree-root', { hasText: "notes" }).count())) await page.click("#files-add-folder");
+  await page.locator('#folders-tree [role="treeitem"].tree-root', { hasText: "notes" }).waitFor();
+  // text deep in a subfolder
+  await page.fill("#files-q", "copper needle");
+  const hit = page.locator("#files-hits .file-row", { hasText: "child" });
+  await hit.waitFor({ timeout: 8000 });
+  const hitText = await hit.innerText();
+  expect(/copper needle/.test(hitText), "no snippet around the match: " + hitText);
+  expect(/notes \/ sub/.test(hitText), "the folder path is not shown: " + hitText);
+  await axe("files pane with folder search results", "#files");
+  // a file name match
+  await page.fill("#files-q", "readme");
+  await page.locator("#files-hits .file-row", { hasText: "readme" }).waitFor({ timeout: 8000 });
+  // no match says so
+  await page.fill("#files-q", "zzzznothing");
+  await page.locator("#files-hits .files-note", { hasText: "No file in your folders matches" }).waitFor({ timeout: 8000 });
+  // opening a result opens the file
+  await page.fill("#files-q", "copper needle");
+  await page.locator("#files-hits .file-row", { hasText: "child" }).locator(".file-main").click();
+  await page.locator(".tab.active", { hasText: "child.md" }).waitFor({ timeout: 8000 });
+  expect(await page.locator("#files").getAttribute("hidden") !== null, "the pane stayed open after opening a result");
+  // the search is cleared when the pane opens again
+  await page.keyboard.press("Control+Shift+R");
+  await page.locator("#files:not([hidden])").waitFor();
+  expect(await page.locator("#files-hits .file-row").count() === 0, "an old search result is still listed");
+  await page.keyboard.press("Control+Shift+R");
+  await page.keyboard.press("Control+w");
+});
+
+await step("opening a file inside an added folder opens that folder's tree down to it, unless the setting is off", async () => {
+  await page.evaluate(() => {
+    const m = window.__mock;
+    m.files["/notes/readme.md"] = "# Readme\n"; m.files["/notes/sub/child.md"] = "# Child\n";
+    m.folders["/notes|"].entries = [{ name: "readme.md", is_dir: false }, { name: "sub", is_dir: true }];
+    m.folders["/notes|sub"].entries = [{ name: "child.md", is_dir: false }];
+    m.nextDir = "/notes";
+  });
+  const pane = async (open) => {
+    const hidden = await page.locator("#files").getAttribute("hidden") !== null;
+    if (hidden === open) { await page.keyboard.press("Control+Shift+R"); }
+    if (open) await page.locator("#files:not([hidden])").waitFor(); else await page.waitForFunction(() => document.getElementById("files").hidden);
+  };
+  const root = () => page.locator('#folders-tree [role="treeitem"].tree-root', { hasText: "notes" });
+  const openFileThroughDialog = async (path) => {
+    await page.evaluate((p) => { window.__mock.next = p; }, path);
+    await page.keyboard.press("Control+o");
+    await page.locator(".tab.active", { hasText: path.split("/").pop() }).waitFor({ timeout: 8000 });
+  };
+  await pane(true);
+  if (!(await root().count())) await page.click("#files-add-folder");
+  await root().waitFor();
+  if ((await root().getAttribute("aria-expanded")) === "true") await root().click();       // start with the tree closed
+  await page.waitForFunction(() => document.querySelectorAll("#folders-tree .tree-file").length === 0);
+  await pane(false);
+  await openFileThroughDialog("/notes/sub/child.md");
+  await pane(true);
+  const current = page.locator("#folders-tree .tree-file.current", { hasText: "child.md" });
+  await current.waitFor({ timeout: 8000 });
+  expect(await page.locator('#folders-tree [role="treeitem"].tree-folder', { hasText: "sub" }).getAttribute("aria-expanded") === "true", "the subfolder was not opened");
+  // switching to another file while the pane is open follows it
+  await openFileThroughDialog("/notes/readme.md");
+  await pane(true);
+  await page.locator("#folders-tree .tree-file.current", { hasText: "readme.md" }).waitFor({ timeout: 8000 });
+  // switched off: the tree stays as it was
+  await page.evaluate(() => localStorage.setItem("ark.revealInTree", "false"));
+  await root().click();                                                                      // close the tree
+  await page.waitForFunction(() => document.querySelectorAll("#folders-tree .tree-file").length === 0);
+  await pane(false);
+  await openFileThroughDialog("/notes/sub/child.md");
+  await pane(true);
+  await page.waitForTimeout(600);
+  expect(await page.locator("#folders-tree .tree-file").count() === 0, "the tree opened although the setting is off");
+  await page.evaluate(() => localStorage.removeItem("ark.revealInTree"));
+  await pane(false);
+  await page.keyboard.press("Control+w"); await page.keyboard.press("Control+w"); await page.keyboard.press("Control+w");
+});
+
+await step("with the pane pinned open, opening a search result and clearing the search shows the file in its folder", async () => {
+  await page.evaluate(() => {
+    const m = window.__mock;
+    m.files["/notes/sub/child.md"] = "# Child\nA haystack with a copper needle.";
+    m.folders["/notes|"].entries = [{ name: "readme.md", is_dir: false }, { name: "sub", is_dir: true }];
+    m.folders["/notes|sub"].entries = [{ name: "child.md", is_dir: false }];
+    m.nextDir = "/notes";
+  });
+  await page.keyboard.press("Control+Shift+R");
+  await page.locator("#files:not([hidden])").waitFor();
+  const root = page.locator('#folders-tree [role="treeitem"].tree-root', { hasText: "notes" });
+  if (!(await root.count())) await page.click("#files-add-folder");
+  await root.waitFor();
+  if ((await root.getAttribute("aria-expanded")) === "true") await root.click();                  // start with the tree closed
+  await page.waitForFunction(() => document.querySelectorAll("#folders-tree .tree-file").length === 0);
+  await page.click("#files-dock");                                                               // pin the pane
+  await page.fill("#files-q", "copper needle");
+  await page.locator("#files-hits .file-row", { hasText: "child" }).waitFor({ timeout: 8000 });
+  await page.locator("#files-hits .file-row", { hasText: "child" }).locator(".file-main").click();
+  await page.locator(".tab.active", { hasText: "child.md" }).waitFor({ timeout: 8000 });
+  await page.fill("#files-q", "");
+  await page.locator("#folders-tree .tree-file.current", { hasText: "child.md" }).waitFor({ timeout: 8000 });
+  await page.click("#files-dock");                                                               // unpin
+  await page.keyboard.press("Control+Shift+R");
+  await page.keyboard.press("Control+w");
+});
+
+await step("a sandboxed (Flatpak) install shows no update controls; a normal install does", async () => {
+  const settingsText = async () => {
+    await openMenu(); await menuItem("Settings").click();
+    await page.locator("#dialog h2", { hasText: "Settings" }).waitFor();
+    const t = await page.locator("#dialog").textContent();
+    await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+    return t;
+  };
+  await page.evaluate(() => localStorage.setItem("test.sandboxed", "1"));
+  await page.reload({ waitUntil: "networkidle" }); await page.waitForTimeout(800);
+  expect(!/Include beta versions/.test(await settingsText()), "update settings shown in a sandboxed install");
+  await page.evaluate(() => localStorage.removeItem("test.sandboxed"));
+  await page.reload({ waitUntil: "networkidle" }); await page.waitForTimeout(800);
+  expect(/Include beta versions/.test(await settingsText()), "update settings missing in a normal install");
+});
+
+await step("a new install starts in the theme of the system's light or dark setting; an existing install keeps its theme", async () => {
+  const startsWith = async (scheme, seed) => {
+    const c = await browser.newContext({ viewport: { width: 1100, height: 760 }, colorScheme: scheme });
+    const p = await c.newPage();
+    await p.addInitScript(installMock, { note: NOTE });
+    if (seed) await p.addInitScript(() => { if (!localStorage.getItem("ark.recent")) localStorage.setItem("ark.recent", "[]"); });
+    await p.goto(url); await p.waitForTimeout(1200);
+    const theme = await p.evaluate(() => JSON.parse(localStorage.getItem("ark.theme")));
+    await c.close();
+    return theme;
+  };
+  expect(await startsWith("light", false) === "github-light", "a light system did not get the light default");
+  expect(await startsWith("dark", false) === "one-dark-pro", "a dark system did not get the dark default");
+  const kept = await startsWith("light", true);
+  expect(kept === null, "an existing install had its theme replaced: " + kept);
 });
 
 await step("a document over 4 MB is read in parts: the first part, then the next ones on request, every heading once", async () => {

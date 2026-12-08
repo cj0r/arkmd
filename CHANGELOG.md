@@ -2,6 +2,24 @@
 
 Versions follow [semantic versioning](https://semver.org).
 
+## 1.1.0 (2026-12-05)
+
+### Added
+- **Search inside the added folders.** The search box in the Recent files pane also searches every folder you added, subfolders included. A file matches when every word you type is in its name, its folder path or its text. Results appear under "In your folders" as they are found, name matches first, with a snippet of text around the match. A search lists the folders and reads their Markdown files while it runs and keeps nothing; it stops at 8 levels, 600 folders, 1,500 files and about 40 MB of text, and says when a limit stopped it.
+- **Copy button on code blocks.** Every code block in the reading view has a copy button in its top-right corner (on hover or keyboard focus, and always visible on touch screens). It copies the block's text and shows a check mark with a spoken "Code copied". Diagrams have none, and printed and exported pages leave the button out.
+- **The open file is shown in its folder.** Opening a file that lies inside an added folder opens that folder's tree down to the file and marks it, when the Recent files pane is open or the next time it opens. Settings > Files > Show the open file in its folder switches it off; it is on by default.
+
+### Changed
+- A new install starts in a dark theme when the system is set to dark and in a light theme when it is set to light. An install that already has stored settings keeps its theme.
+- Windows: the installer registers a silent uninstall command, so winget and other tools can uninstall ArkMD without opening the uninstaller.
+- Linux: the AppImage is built with update information and a `.zsync` file is published next to it, so AppImageUpdate and similar tools can update it.
+- When ArkMD runs in a sandboxed package that updates itself (Flatpak), the update controls are hidden and Move to Trash uses the desktop's Trash.
+- The README starts with a Markdown heading and has a code signing policy section.
+
+### Fixed
+- The Recent files list is announced as a list only while it holds rows, instead of as an empty list when no recent file matches a search.
+- On Android, a file in an added folder is marked as the current file in the folder tree.
+
 ## 1.0.0 (2026-11-27)
 
 First stable version. It adds no features beyond 0.34.0: this release is fixes, documentation and a support statement. See SUPPORT.md for what is supported and how updates are published.

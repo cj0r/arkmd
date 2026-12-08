@@ -1,0 +1,52 @@
+# Maintainer: cj0r
+# Builds ArkMD from the release source. For the prebuilt package, see arkmd-bin.
+pkgname=arkmd
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="A lightweight Markdown viewer and editor"
+arch=('x86_64')
+url="https://github.com/cj0r/arkmd"
+license=('GPL3')
+depends=('webkit2gtk-4.1' 'gtk3')
+makedepends=('cargo' 'nodejs' 'npm')
+conflicts=('arkmd-bin')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/cj0r/arkmd/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('80c4af3b6394fa51d1b2f5f3cd6fac4af6b362c85f726aa0052bc9db8a4a828d')
+
+prepare() {
+    cd "${srcdir}/arkmd-${pkgver}/app"
+    npm ci --no-audit --no-fund
+    cd src-tauri
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "${srcdir}/arkmd-${pkgver}/app"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR="${srcdir}/target"
+    npm run build
+    cd src-tauri
+    # tauri/custom-protocol makes the binary load the bundled page instead of a development server
+    cargo build --release --frozen --features tauri/custom-protocol
+}
+
+package() {
+    cd "${srcdir}/arkmd-${pkgver}"
+    install -Dm755 "${srcdir}/target/release/arkmd" "${pkgdir}/usr/bin/arkmd"
+    install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/arkmd.desktop" <<'DESKTOP'
+[Desktop Entry]
+Name=ArkMD
+Comment=Lightweight Markdown viewer and editor
+Exec=arkmd %f
+Icon=arkmd
+Terminal=false
+Type=Application
+Categories=Office;TextEditor;
+StartupWMClass=arkmd
+MimeType=text/markdown;text/x-markdown;
+DESKTOP
+    install -Dm644 app/src-tauri/icons/32x32.png "${pkgdir}/usr/share/icons/hicolor/32x32/apps/arkmd.png"
+    install -Dm644 app/src-tauri/icons/128x128.png "${pkgdir}/usr/share/icons/hicolor/128x128/apps/arkmd.png"
+    install -Dm644 app/src-tauri/icons/128x128@2x.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/arkmd.png"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

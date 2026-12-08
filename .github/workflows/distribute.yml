@@ -1,0 +1,160 @@
+name: Distribute
+
+# Sends a stable release to the package managers. It runs in the public repository after the Release workflow finishes for a
+# version tag (release candidates, tags with a "-", are skipped), or by hand for a version. Every channel is switched on by a
+# repository variable and uses its own secret, so a channel without its variable is skipped. A required-approval step
+# (the "distribute" environment) stands in front of everything that publishes.
+#
+# Already automatic without this workflow: GitHub release files, the in-app update manifests, the F-Droid repository (fdroid.yml),
+# Obtainium and AppImageHub (both read the latest release). The Scoop bucket updates itself (its own Excavator workflow, every 4 hours).
+# Not here on purpose: Flathub (its generative AI policy forbids this), the Microsoft Store (planned) and Google Play (paused).
+# Setup, secrets and variables: packaging/DISTRIBUTION.md.
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release to send, without the v (for example 1.1.0)"
+        required: true
+        type: string
+      dry_run:
+        description: "Check and pack everything but publish nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distribute-${{ github.event.workflow_run.head_branch || inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'cj0r/arkmd' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        startsWith(github.event.workflow_run.head_branch, 'v') &&
+        !contains(github.event.workflow_run.head_branch, '-')))
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      dry_run: ${{ steps.v.outputs.dry_run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RAW: ${{ inputs.version || github.event.workflow_run.head_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The release is a published stable release with its files
+        id: v
+        run: |
+          version="${RAW#v}"
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::'$version' is not a stable version"; exit 1; }
+          info="$(gh release view "v$version" --json isPrerelease,isDraft,assets)"
+          [ "$(echo "$info" | jq -r '.isPrerelease or .isDraft')" = "false" ] || { echo "::error::v$version is a pre-release or a draft"; exit 1; }
+          for f in "ArkMD_${version}_x64-setup.exe" "ArkMD_${version}_amd64.deb" SHA256SUMS.txt; do
+            echo "$info" | jq -e --arg f "$f" '.assets[] | select(.name == $f)' > /dev/null || { echo "::error::release v$version has no $f"; exit 1; }
+          done
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}" >> "$GITHUB_OUTPUT"
+      - name: Fill in the version, download addresses and checksums
+        run: python3 packaging/update.py "${{ steps.v.outputs.version }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaging-${{ steps.v.outputs.version }}
+          path: packaging/
+          retention-days: 14
+
+  # The publishing jobs wait here until a reviewer approves the "distribute" environment (Settings > Environments).
+  gate:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    environment: distribute
+    steps:
+      - run: |
+          echo "### Distribute ${{ needs.prepare.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Approved. Dry run: ${{ needs.prepare.outputs.dry_run }}" >> "$GITHUB_STEP_SUMMARY"
+
+  # winget: a pull request to microsoft/winget-pkgs from the maintainer's fork. Works for updates only, so switch it on
+  # (repository variable WINGET_ENABLED = true) after the first version of the package has been merged there.
+  winget:
+    needs: [prepare, gate]
+    if: vars.WINGET_ENABLED == 'true' && needs.prepare.outputs.dry_run != 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: cj0r.ArkMD
+          version: ${{ needs.prepare.outputs.version }}
+          release-tag: v${{ needs.prepare.outputs.version }}
+          installers-regex: '_x64-setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+  # Chocolatey: the package is built and checked in every run; it is pushed to the community repository only when
+  # CHOCOLATEY_ENABLED = true and this is not a dry run. A pushed version still goes through Chocolatey's moderation.
+  chocolatey:
+    needs: [prepare, gate]
+    if: vars.CHOCOLATEY_ENABLED == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packaging-${{ needs.prepare.outputs.version }}
+          path: packaging
+      - name: Pack
+        shell: pwsh
+        working-directory: packaging/chocolatey
+        run: choco pack
+      - name: Push
+        if: needs.prepare.outputs.dry_run != 'true'
+        shell: pwsh
+        working-directory: packaging/chocolatey
+        env:
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: choco push "arkmd.${{ needs.prepare.outputs.version }}.nupkg" --source https://push.chocolatey.org/ --api-key "$env:CHOCOLATEY_API_KEY"
+
+  # AUR: both packages, built and tested by the action in an Arch container, then pushed to aur.archlinux.org over SSH.
+  # Needs AUR_ENABLED = true, the secret AUR_SSH_PRIVATE_KEY and an existing AUR account with both package names.
+  aur:
+    needs: [prepare, gate]
+    if: vars.AUR_ENABLED == 'true' && needs.prepare.outputs.dry_run != 'true'
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [arkmd-bin, arkmd]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packaging-${{ needs.prepare.outputs.version }}
+          path: packaging
+      - uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        with:
+          pkgname: ${{ matrix.pkg }}
+          pkgbuild: packaging/aur/${{ matrix.pkg }}/PKGBUILD
+          commit_username: cj0r
+          commit_email: 8386969+cj0r@users.noreply.github.com
+          commit_message: Update to ${{ needs.prepare.outputs.version }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          test: true
+
+  summary:
+    if: always() && needs.prepare.result == 'success'
+    needs: [prepare, gate, winget, chocolatey, aur]
+    runs-on: ubuntu-22.04
+    steps:
+      - run: |
+          {
+            echo "### Distribute ${{ needs.prepare.outputs.version }} (dry run: ${{ needs.prepare.outputs.dry_run }})"
+            echo "| Channel | Result |"
+            echo "|---|---|"
+            echo "| winget | ${{ needs.winget.result }} |"
+            echo "| Chocolatey | ${{ needs.chocolatey.result }} |"
+            echo "| AUR | ${{ needs.aur.result }} |"
+            echo "Skipped means the channel's variable is not set to true (or this was a dry run for publishing steps)."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -4,7 +4,7 @@ ArkMD has no accounts, no analytics and no advertising, and it does not send you
 
 ## What stays on your device
 
-- Your files stay where you saved them. ArkMD accesses only the files and folders you choose, and reads an added folder only when you expand it.
+- Your files stay where you saved them. ArkMD accesses only the files and folders you choose, and reads an added folder only when you expand it or search; a search reads the folder's Markdown files and keeps nothing.
 - ArkMD keeps its own copies on the device: settings, the folders you added and which of them are expanded, the Recent files list (names, titles, a short preview and word count), file history and unsaved-work drafts, and on Windows and Linux a small log of errors that holds no document text. None of it is sent anywhere, and each can be switched off or cleared in **Settings**. Uninstalling the app or clearing its data removes all of it.
 
 ## What ArkMD sends

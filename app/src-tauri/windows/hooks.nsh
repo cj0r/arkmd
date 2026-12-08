@@ -40,6 +40,12 @@
   !insertmacro ARKMD_REPAIR_EXT "mkd"
 !macroend
 
+; Add/Remove Programs and package managers (winget, Chocolatey) look for a silent uninstall command. Tauri's installer
+; registers only UninstallString, so winget opened the interactive uninstaller. Register the silent one as well.
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr SHCTX "${UNINSTKEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
   !insertmacro ARKMD_CLEAN_EXT "md"
   !insertmacro ARKMD_CLEAN_EXT "markdown"
