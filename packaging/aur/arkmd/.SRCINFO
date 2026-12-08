@@ -1,6 +1,6 @@
 pkgbase = arkmd
 	pkgdesc = A lightweight Markdown viewer and editor
-	pkgver = 1.0.0
+	pkgver = 1.1.0
 	pkgrel = 1
 	url = https://github.com/cj0r/arkmd
 	arch = x86_64
@@ -13,7 +13,7 @@ pkgbase = arkmd
 	conflicts = arkmd-bin
 	options = !lto
 	options = !debug
-	source = arkmd-1.0.0.tar.gz::https://github.com/cj0r/arkmd/archive/refs/tags/v1.0.0.tar.gz
-	sha256sums = 80c4af3b6394fa51d1b2f5f3cd6fac4af6b362c85f726aa0052bc9db8a4a828d
+	source = arkmd-1.1.0.tar.gz::https://github.com/cj0r/arkmd/archive/refs/tags/v1.1.0.tar.gz
+	sha256sums = ae003b950f0cb79ecee2f42fa71d145a9837a38de88c88a20e5c9e0ff3fed099
 
 pkgname = arkmd

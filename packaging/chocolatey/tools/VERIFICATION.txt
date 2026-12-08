@@ -3,12 +3,12 @@ VERIFICATION
 Verification is intended to assist Chocolatey moderators and users in confirming that the installer referenced by this package matches the official release.
 
 1. Download the 64-bit Windows installer and release checksums from the official GitHub release:
-   - Release: https://github.com/cj0r/arkmd/releases/tag/v1.0.0
-   - Installer: https://github.com/cj0r/arkmd/releases/download/v1.0.0/ArkMD_1.0.0_x64-setup.exe
-   - Checksums: https://github.com/cj0r/arkmd/releases/download/v1.0.0/SHA256SUMS.txt
+   - Release: https://github.com/cj0r/arkmd/releases/tag/v1.1.0
+   - Installer: https://github.com/cj0r/arkmd/releases/download/v1.1.0/ArkMD_1.1.0_x64-setup.exe
+   - Checksums: https://github.com/cj0r/arkmd/releases/download/v1.1.0/SHA256SUMS.txt
 
 2. Verify the SHA-256 hash matches both SHA256SUMS.txt and tools\chocolateyinstall.ps1:
-   - Expected SHA-256: 848347a51ce110af631d8b2040a3fd7610c454440e6284cc08772aee7c26befd
-   - PowerShell command: Get-FileHash -Path ArkMD_1.0.0_x64-setup.exe -Algorithm SHA256
+   - Expected SHA-256: c89b8a17b979b47483b6875d9a7ffad02885bf5abb7dd8e97898925a29ecbf61
+   - PowerShell command: Get-FileHash -Path ArkMD_1.1.0_x64-setup.exe -Algorithm SHA256
 
 3. License: GNU General Public License v3.0 (https://github.com/cj0r/arkmd/blob/main/LICENSE).

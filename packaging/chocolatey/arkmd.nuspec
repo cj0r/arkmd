@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>arkmd</id>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <title>ArkMD</title>
     <authors>cj0r</authors>
     <owners>cj0r</owners>
@@ -18,7 +18,7 @@
     <tags>arkmd markdown editor viewer notes</tags>
     <summary>A lightweight Markdown viewer and editor</summary>
     <description>A lightweight Markdown viewer and editor. Open a Markdown file with Obsidian-style rendering and themes, then switch to an editor with one click. Associates with .md, .markdown, .mdown, and .mkd files.</description>
-    <releaseNotes>https://github.com/cj0r/arkmd/releases/tag/v1.0.0</releaseNotes>
+    <releaseNotes>https://github.com/cj0r/arkmd/releases/tag/v1.1.0</releaseNotes>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

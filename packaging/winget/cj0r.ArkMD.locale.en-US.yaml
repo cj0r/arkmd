@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: cj0r.ArkMD
-PackageVersion: 1.0.0
+PackageVersion: 1.1.0
 PackageLocale: en-US
 Publisher: cj0r
 PublisherUrl: https://github.com/cj0r/arkmd
@@ -19,6 +19,6 @@ Tags:
   - editor
   - viewer
   - notes
-ReleaseNotesUrl: https://github.com/cj0r/arkmd/releases/tag/v1.0.0
+ReleaseNotesUrl: https://github.com/cj0r/arkmd/releases/tag/v1.1.0
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

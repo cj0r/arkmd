@@ -1,7 +1,7 @@
 # Maintainer: cj0r
 # Builds ArkMD from the release source. For the prebuilt package, see arkmd-bin.
 pkgname=arkmd
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="A lightweight Markdown viewer and editor"
 arch=('x86_64')
@@ -12,7 +12,7 @@ makedepends=('cargo' 'nodejs' 'npm')
 options=('!lto' '!debug')   # the Arch default (LTO) breaks the link of the ring crate's assembly
 conflicts=('arkmd-bin')
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/cj0r/arkmd/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('80c4af3b6394fa51d1b2f5f3cd6fac4af6b362c85f726aa0052bc9db8a4a828d')
+sha256sums=('ae003b950f0cb79ecee2f42fa71d145a9837a38de88c88a20e5c9e0ff3fed099')
 
 prepare() {
     cd "${srcdir}/arkmd-${pkgver}/app"
