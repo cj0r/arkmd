@@ -75,6 +75,7 @@ jobs:
           done
       - name: The installed program finds its libraries
         run: |
+          set -x
           for d in arkmd-bin arkmd; do
             pacman -U --noconfirm "$GITHUB_WORKSPACE"/packaging/aur/$d/*.pkg.tar.zst
             missing="$(ldd /usr/bin/arkmd | grep 'not found' || true)"
