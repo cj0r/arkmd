@@ -10,7 +10,7 @@ pkgrel=1
 pkgdesc="A lightweight Markdown viewer and editor"
 arch=('x86_64')
 url="https://github.com/cj0r/arkmd"
-license=('GPL3')
+license=('GPL-3.0-only')
 # Mapped from .deb Depends:
 #   libwebkit2gtk-4.1-0 -> webkit2gtk-4.1
 #   libgtk-3-0          -> gtk3
