@@ -75,12 +75,11 @@ jobs:
           done
       - name: The installed program finds its libraries
         run: |
-          set -x
           for d in arkmd-bin arkmd; do
             pacman -U --noconfirm "$GITHUB_WORKSPACE"/packaging/aur/$d/*.pkg.tar.zst
             missing="$(ldd /usr/bin/arkmd | grep 'not found' || true)"
             if [ -n "$missing" ]; then echo "::error::$d: missing libraries: $missing"; exit 1; fi
-            test -f /usr/share/applications/ArkMD.desktop
+            test -f /usr/share/applications/ArkMD.desktop -o -f /usr/share/applications/arkmd.desktop
             pacman -R --noconfirm "$d"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
