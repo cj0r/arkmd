@@ -728,13 +728,30 @@ fn trash_file(app: tauri::AppHandle, path: String) -> Result<(), String> {
         }
     }
     #[cfg(not(windows))]
-    trash::delete(&p).map_err(|e| e.to_string())?;
+    {
+        // Inside Flatpak the trash crate would write to the app's private data folder, a Trash nobody looks at. GIO sends the
+        // request to the desktop's Trash portal there, so the file reaches the user's own Trash.
+        #[cfg(target_os = "linux")]
+        if in_flatpak() {
+            use gio::prelude::FileExt;
+            return gio::File::for_path(&p).trash(None::<&gio::Cancellable>).map_err(|e| e.to_string());
+        }
+        trash::delete(&p).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
 #[cfg(not(desktop))]
 #[tauri::command]
 fn trash_file(_path: String) -> Result<(), String> { Err("not available on this platform".into()) }
+
+/// True inside a Flatpak sandbox, where the app's files are read-only and updates come from Flatpak.
+fn in_flatpak() -> bool { std::env::var_os("FLATPAK_ID").is_some() }
+
+/// Whether ArkMD runs as a sandboxed install that updates itself through its package manager; the page then hides the
+/// in-app update controls.
+#[tauri::command]
+fn is_sandboxed_install() -> bool { in_flatpak() }
 
 /// The beta update address: the configured stable one with "latest" swapped for the rolling "beta" release, which holds
 /// the manifest of the newest build (stable or beta). None for an address that isn't a GitHub "latest" download, so a
@@ -761,6 +778,7 @@ struct BetaProgress { done: u64, total: Option<u64> }
 #[tauri::command]
 async fn check_beta_update(app: tauri::AppHandle) -> Result<Option<BetaFound>, String> {
     use tauri_plugin_updater::UpdaterExt;
+    if in_flatpak() { return Err("updates come from Flatpak".into()); }
     let stable = app.config().plugins.0.get("updater")
         .and_then(|u| u.get("endpoints")).and_then(|e| e.get(0)).and_then(|e| e.as_str())
         .map(str::to_owned).ok_or("no update address is configured")?;
@@ -780,6 +798,7 @@ async fn check_beta_update(app: tauri::AppHandle) -> Result<Option<BetaFound>, S
 #[cfg(desktop)]
 #[tauri::command]
 async fn install_beta_update(app: tauri::AppHandle, on_progress: tauri::ipc::Channel<BetaProgress>) -> Result<(), String> {
+    if in_flatpak() { return Err("updates come from Flatpak".into()); }
     let update = app.state::<PendingBeta>().0.lock().unwrap_or_else(|e| e.into_inner()).take()
         .ok_or("The update is no longer available")?;
     let mut done = 0u64;
@@ -927,7 +946,7 @@ pub fn run() {
             app.manage(LogFile(log));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![take_launch_file, save_text_file, open_external, copy_text, open_linked, read_linked_image, import_image, save_pasted_image, paste_clipboard_image, log_event, log_tail, open_log_folder, reveal_in_folder, rename_file, set_multiple_instances, list_folder, check_beta_update, install_beta_update, trash_file, claim_file, release_file])
+        .invoke_handler(tauri::generate_handler![take_launch_file, save_text_file, open_external, copy_text, open_linked, read_linked_image, import_image, save_pasted_image, paste_clipboard_image, log_event, log_tail, open_log_folder, reveal_in_folder, rename_file, set_multiple_instances, list_folder, check_beta_update, install_beta_update, is_sandboxed_install, trash_file, claim_file, release_file])
         .run(tauri::generate_context!())
         .expect("error while running ArkMD");
 }
@@ -1104,6 +1123,16 @@ mod tests {
         drop(first);
         assert!(second.try_lock().is_ok(), "the lock is free once the first holder is gone");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_flatpak_install_is_recognised_by_its_environment() {
+        std::env::remove_var("FLATPAK_ID");
+        assert!(!is_sandboxed_install());
+        std::env::set_var("FLATPAK_ID", "io.github.cj0r.ArkMD");
+        assert!(is_sandboxed_install());
+        std::env::remove_var("FLATPAK_ID");
+        assert!(!in_flatpak());
     }
 
     #[test]

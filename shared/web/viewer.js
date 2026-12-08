@@ -311,6 +311,41 @@
 
   function lineCount(text) { var n = 0, i = -1; while ((i = text.indexOf("\n", i + 1)) >= 0) n++; return n; }
 
+  /** A copy button on every code block (not on diagrams): the block's text goes to the clipboard through the app. */
+  var ICON_COPY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  var ICON_DONE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  function copyText(text) {
+    var host = window.parent !== window && window.parent.arkCopyText;
+    if (host) return Promise.resolve(host(text));
+    return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("no clipboard"));
+  }
+  function copyButtons(root) {
+    root.querySelectorAll("pre").forEach(function (pre) {
+      if (pre.getAttribute("data-lang") === "mermaid" || !pre.parentNode || pre.parentNode.classList.contains("code-block")) return;
+      var wrap = document.createElement("div");
+      wrap.className = "code-block";
+      pre.parentNode.insertBefore(wrap, pre);
+      wrap.appendChild(pre);
+      var button = document.createElement("button");
+      button.type = "button"; button.className = "code-copy";
+      button.setAttribute("aria-label", "Copy code"); button.title = "Copy code";
+      button.innerHTML = ICON_COPY;
+      var status = document.createElement("span");
+      status.className = "code-copy-status"; status.setAttribute("role", "status");
+      var timer = 0;
+      button.addEventListener("click", function () {
+        var code = pre.querySelector("code");
+        var text = (code || pre).textContent.replace(/\n$/, "");
+        copyText(text).then(function () {
+          button.classList.add("copied"); button.innerHTML = ICON_DONE; button.title = "Copied"; status.textContent = "Code copied";
+          clearTimeout(timer);
+          timer = setTimeout(function () { button.classList.remove("copied"); button.innerHTML = ICON_COPY; button.title = "Copy code"; status.textContent = ""; }, 1600);
+        }, function () { status.textContent = "Could not copy"; clearTimeout(timer); timer = setTimeout(function () { status.textContent = ""; }, 2500); });
+      });
+      wrap.appendChild(button); wrap.appendChild(status);
+    });
+  }
+
   /** The processing every rendered piece of the document gets (the whole page, or one more part). */
   function finishPart(root, seen) {
     callouts(root);
@@ -324,6 +359,7 @@
       el.setAttribute("role", "region");
       el.setAttribute("aria-label", el.tagName === "PRE" ? "Code" + (el.dataset.lang ? " (" + el.dataset.lang + ")" : "") : "Table");
     });
+    copyButtons(root);
     prepareHeadings(root, seen);
     loadLocalImages(root);
     guardRemoteImages(root);
@@ -467,6 +503,7 @@
     copy.querySelectorAll("script").forEach(function (n) { n.remove(); });
     var fonts = copy.querySelector("#fontface"); if (fonts) fonts.remove();
     copy.querySelectorAll("style").forEach(function (n) { n.textContent = n.textContent.replace(/@font-face\s*\{[^}]*\}/g, ""); });
+    copy.querySelectorAll(".code-copy, .code-copy-status").forEach(function (n) { n.remove(); });   // the exported page has no scripts
     copy.querySelectorAll("mark.find-hit").forEach(function (m) { m.replaceWith(document.createTextNode(m.textContent)); });
     var t = copy.querySelector("title"); if (t) t.textContent = title || "Document";
     // Images next to the document were shown from temporary addresses; save them inside the page instead.
