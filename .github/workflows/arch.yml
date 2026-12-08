@@ -79,7 +79,7 @@ jobs:
             pacman -U --noconfirm "$GITHUB_WORKSPACE"/packaging/aur/$d/*.pkg.tar.zst
             missing="$(ldd /usr/bin/arkmd | grep 'not found' || true)"
             if [ -n "$missing" ]; then echo "::error::$d: missing libraries: $missing"; exit 1; fi
-            test -f /usr/share/applications/*.desktop
+            test -f /usr/share/applications/ArkMD.desktop
             pacman -R --noconfirm "$d"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
