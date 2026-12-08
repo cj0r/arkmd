@@ -11,6 +11,7 @@ pkgbase = arkmd
 	depends = webkit2gtk-4.1
 	depends = gtk3
 	conflicts = arkmd-bin
+	options = !lto
 	source = arkmd-1.0.0.tar.gz::https://github.com/cj0r/arkmd/archive/refs/tags/v1.0.0.tar.gz
 	sha256sums = 80c4af3b6394fa51d1b2f5f3cd6fac4af6b362c85f726aa0052bc9db8a4a828d
 
